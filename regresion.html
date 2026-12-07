@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TerraScan Azuay · Análisis de Regresión y MSE</title>
+<script src="https://cdn.tailwindcss.com/3.4.16"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+<script src="data.js"></script>
+<style id="reg-css">
+:root{--bg:#060913;--cyan:#00f0ff;--em:#10b981;--warn:#f59e0b;--muted:#8ba3bd}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1200px 700px at 30% 0%,#0b1a33 0%,var(--bg) 60%) fixed,var(--bg);color:#e6f6ff;font-family:ui-sans-serif,system-ui,"Segoe UI",Roboto,sans-serif;min-height:100vh}
+.glass{background:rgba(13,22,42,.65);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(0,240,255,.25);border-radius:16px;box-shadow:0 0 24px rgba(0,240,255,.07),inset 0 0 30px rgba(0,240,255,.03)}
+.eyebrow{font-size:12px;color:var(--muted)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid rgba(0,240,255,.45);color:var(--cyan);background:rgba(0,240,255,.07);border-radius:10px;padding:7px 12px;font-size:13px;cursor:pointer;text-decoration:none;transition:.2s}
+.btn:hover{background:rgba(0,240,255,.18);box-shadow:0 0 16px rgba(0,240,255,.45)}
+.btn-em{border-color:rgba(16,185,129,.6);color:#5eead4;background:rgba(16,185,129,.12)}
+.pill{border:1px solid rgba(139,163,189,.35);border-radius:999px;padding:5px 12px;font-size:12px;cursor:pointer;background:transparent;color:#cfe3f5;transition:.2s}
+.pill.on{border-color:var(--cyan);background:rgba(0,240,255,.16);color:var(--cyan);box-shadow:0 0 12px rgba(0,240,255,.35)}
+select,input[type=number]{width:100%;background:#0a1224;border:1px solid rgba(0,240,255,.3);color:#e6f6ff;border-radius:10px;padding:8px 10px;font-size:13px}
+input[type=range]{width:100%;accent-color:var(--cyan);cursor:pointer}
+.tag{font-size:11px;padding:3px 9px;border-radius:999px;border:1px solid rgba(139,163,189,.35);color:#b9d0e6;white-space:nowrap}
+.card{border:1px solid rgba(0,240,255,.18);border-radius:12px;padding:12px;background:rgba(0,240,255,.035)}
+.toggle-wrap{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-radius:12px;border:1px solid rgba(0,240,255,.22);background:rgba(0,240,255,.04);cursor:pointer}
+#modal{position:fixed;inset:0;z-index:70;background:rgba(2,5,12,.84);display:none;align-items:center;justify-content:center;padding:16px}
+#modal.open{display:flex}
+#modalBox{width:min(880px,100%);max-height:90vh;display:flex;flex-direction:column;background:rgba(10,18,36,.97)}
+pre{margin:0;background:#030712;border:1px solid rgba(0,240,255,.2);border-radius:10px;padding:12px;font-size:12px;line-height:1.5;overflow:auto}
+</style>
+</head>
+<body>
+<div class="max-w-[1680px] mx-auto p-3 md:p-5">
+  <!-- HEADER -->
+  <header class="glass flex flex-wrap items-center justify-between gap-3 px-4 py-3 mb-4">
+    <div class="flex items-center gap-3">
+      <i data-lucide="trending-up" style="color:#00f0ff;width:30px;height:30px"></i>
+      <div>
+        <h1 class="text-lg md:text-xl font-bold m-0">TerraScan <span style="color:#00f0ff">Azuay</span> · Laboratorio de Regresión</h1>
+        <div class="eyebrow">Modelado estadístico de Valor por m² vs. Metraje y análisis de Error Medio Cuadrático (MSE)</div>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 flex-wrap">
+      <span id="dataBadge" class="tag"></span>
+      <a href="index.html" class="btn"><i data-lucide="map" style="width:15px;height:15px"></i>Volver al Mapa 3D</a>
+      <button id="openDocs" class="btn btn-em">&lt;/&gt; Fórmulas &amp; Metodología</button>
+    </div>
+  </header>
+
+  <!-- KPI CARDS -->
+  <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mb-4">
+    <div class="glass px-4 py-3">
+      <div class="eyebrow">Ecuación del Modelo</div>
+      <div id="kpiEq" class="text-sm md:text-base font-bold mt-1 font-mono" style="color:#00f0ff">—</div>
+      <div id="kpiN" class="eyebrow mt-1">n = 0 terrenos</div>
+    </div>
+    <div class="glass px-4 py-3" style="border-color:rgba(245,158,11,.45)">
+      <div class="eyebrow flex items-center justify-between"><span>Error Medio Cuadrático (MSE)</span><i data-lucide="activity" style="width:14px;height:14px;color:#f59e0b"></i></div>
+      <div id="kpiMse" class="text-xl font-bold mt-1" style="color:#fbbf24">—</div>
+      <div id="kpiMseDiff" class="eyebrow mt-1">vs. dataset sin filtrar</div>
+    </div>
+    <div class="glass px-4 py-3">
+      <div class="eyebrow">Raíz del MSE (RMSE)</div>
+      <div id="kpiRmse" class="text-xl font-bold mt-1">—</div>
+      <div class="eyebrow mt-1">Desviación típica en USD/m²</div>
+    </div>
+    <div class="glass px-4 py-3">
+      <div class="eyebrow">Coeficiente R² / Correlación r</div>
+      <div id="kpiR2" class="text-xl font-bold mt-1" style="color:#10b981">—</div>
+      <div id="kpiMae" class="eyebrow mt-1">MAE: —</div>
+    </div>
+    <div class="glass px-4 py-3">
+      <div class="eyebrow">Mejor Modelo en este Rango</div>
+      <div id="kpiBest" class="text-lg font-bold mt-1" style="color:#5eead4">—</div>
+      <div id="kpiBestMse" class="eyebrow mt-1">Menor MSE calculado</div>
+    </div>
+  </section>
+
+  <!-- MAIN GRID -->
+  <main class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+    <!-- CONTROL PANEL (LEFT 4 COLS) -->
+    <aside class="lg:col-span-4 space-y-4">
+      <section class="glass p-4">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="font-semibold m-0 flex items-center gap-2"><i data-lucide="sliders" style="width:18px;height:18px;color:#00f0ff"></i>Controlador de Rango</h2>
+          <button id="resetAll" class="btn">Restablecer</button>
+        </div>
+
+        <!-- Presets -->
+        <div class="eyebrow mb-1">Segmentos rápidos de análisis</div>
+        <div class="flex flex-wrap gap-1.5 mb-4">
+          <button class="pill on" data-preset="all">Todos (147–82k m²)</button>
+          <button class="pill" data-preset="urban">Lotes (&lt; 1,500 m²)</button>
+          <button class="pill" data-preset="mid">Quintas (1.5k–10k m²)</button>
+          <button class="pill" data-preset="large">Haciendas (&gt; 10k m²)</button>
+        </div>
+
+        <!-- Min Area Slider -->
+        <div class="mb-3">
+          <label for="minArea" class="flex justify-between text-sm"><span>Metraje mínimo (X min)</span><b id="minAreaOut" style="color:#00f0ff">147 m²</b></label>
+          <input id="minArea" type="range" min="100" max="82000" step="50" value="100">
+        </div>
+
+        <!-- Max Area Slider -->
+        <div class="mb-3">
+          <label for="maxArea" class="flex justify-between text-sm"><span>Metraje máximo (X max)</span><b id="maxAreaOut" style="color:#00f0ff">82,000 m²</b></label>
+          <input id="maxArea" type="range" min="200" max="82000" step="100" value="82000">
+        </div>
+
+        <!-- Max Price/m2 Slider -->
+        <div class="mb-4">
+          <label for="maxPm" class="flex justify-between text-sm"><span>Tope Valor por m² (Y max)</span><b id="maxPmOut" style="color:#fbbf24">$1,600/m²</b></label>
+          <input id="maxPm" type="range" min="50" max="1600" step="10" value="1600">
+        </div>
+
+        <!-- Parish & Zone -->
+        <div class="grid grid-cols-2 gap-2 mb-4">
+          <div>
+            <label for="selParish" class="eyebrow block mb-1">Parroquia</label>
+            <select id="selParish">
+              <option value="all">Todas (7 parroquias)</option>
+              <option value="San Joaquin">San Joaquín</option>
+              <option value="El Valle">El Valle</option>
+              <option value="Tarqui">Tarqui</option>
+              <option value="Ricaurte">Ricaurte</option>
+              <option value="Santa Isabel">Santa Isabel</option>
+              <option value="El Batan">El Batán</option>
+              <option value="Turi">Turi</option>
+            </select>
+          </div>
+          <div>
+            <label for="selZone" class="eyebrow block mb-1">Zona</label>
+            <select id="selZone">
+              <option value="all">Urbano y Rural</option>
+              <option value="U">Solo Urbano</option>
+              <option value="R">Solo Rural</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Model Selection -->
+        <div class="mb-3">
+          <label for="selModel" class="eyebrow block mb-1">Modelo Matemático de Regresión</label>
+          <select id="selModel">
+            <option value="power">Potencial / Log-Log (ŷ = a · xᵇ) — Recomendado</option>
+            <option value="linear">Lineal Simple (ŷ = β₀ + β₁x)</option>
+            <option value="poly2">Polinómica Grado 2 (ŷ = β₀ + β₁x + β₂x²)</option>
+            <option value="log">Logarítmica (ŷ = a + b · ln(x))</option>
+          </select>
+        </div>
+
+        <!-- Toggle Residual Lines -->
+        <label class="toggle-wrap mt-2">
+          <div>
+            <div class="text-sm font-semibold">Mostrar líneas de error (yᵢ - ŷᵢ)</div>
+            <div class="eyebrow">Dibuja la distancia vertical al cuadrado en el gráfico</div>
+          </div>
+          <input id="showErrors" type="checkbox" checked class="w-5 h-5 accent-cyan-400">
+        </label>
+      </section>
+
+      <!-- SIMULATOR -->
+      <section class="glass p-4" style="border-color:rgba(16,185,129,.45)">
+        <h2 class="font-semibold m-0 flex items-center gap-2"><i data-lucide="calculator" style="width:18px;height:18px;color:#10b981"></i>Predictor Puntual</h2>
+        <div class="eyebrow mt-1 mb-3">Estima el valor por m² según la curva calibrada en el rango actual</div>
+        <div class="flex gap-2">
+          <input id="simArea" type="number" min="50" max="100000" step="50" value="1000" placeholder="Metraje en m²">
+          <button id="btnSim" class="btn btn-em">Calcular</button>
+        </div>
+        <div id="simOut" class="card mt-3 text-sm"></div>
+      </section>
+    </aside>
+
+    <!-- CHARTS AREA (RIGHT 8 COLS) -->
+    <section class="lg:col-span-8 space-y-4">
+      <!-- MAIN SCATTER + REGRESSION -->
+      <div class="glass p-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <div>
+            <h2 class="font-semibold m-0">Dispersión: Valor por m² vs. Metraje (m²)</h2>
+            <div class="eyebrow">Cada punto es un terreno real; las líneas punteadas verticales representan el residuo eᵢ = yᵢ - ŷᵢ</div>
+          </div>
+          <div class="flex gap-2 flex-wrap text-xs">
+            <span class="tag" style="border-color:#00f0ff;color:#00f0ff">━ Curva Ajustada ŷ</span>
+            <span class="tag" style="border-color:#f59e0b;color:#fbbf24">┊ Residuo (Error)</span>
+          </div>
+        </div>
+        <div style="position:relative;height:390px">
+          <canvas id="scatterChart"></canvas>
+        </div>
+      </div>
+
+      <!-- SECONDARY CHARTS ROW -->
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="glass p-4">
+          <h3 class="font-semibold text-sm m-0">Gráfico de Residuos (eᵢ = yᵢ - ŷᵢ)</h3>
+          <div class="eyebrow mb-2">Arriba de 0 = Sobrevalorado · Abajo de 0 = Oportunidad bajo tendencia</div>
+          <div style="position:relative;height:240px">
+            <canvas id="residualChart"></canvas>
+          </div>
+        </div>
+        <div class="glass p-4">
+          <h3 class="font-semibold text-sm m-0">Comparativa de MSE por Modelo</h3>
+          <div class="eyebrow mb-2">Menor barra indica mejor ajuste matemático en este rango</div>
+          <div style="position:relative;height:240px">
+            <canvas id="mseCompareChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- TOP OUTLIERS TABLE -->
+      <div class="glass p-4">
+        <h3 class="font-semibold text-sm m-0">Terrenos con Mayor Contribución al Error Cuadrático (yᵢ - ŷᵢ)²</h3>
+        <div class="eyebrow mb-3">Propiedades atípicas que más elevan el MSE en el rango seleccionado</div>
+        <div style="overflow-x:auto">
+          <table class="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr style="color:#8ba3bd;border-bottom:1px solid rgba(0,240,255,.2)">
+                <th class="py-2 px-2">ID</th>
+                <th class="py-2 px-2">Parroquia</th>
+                <th class="py-2 px-2">Metraje</th>
+                <th class="py-2 px-2">Real ($/m²)</th>
+                <th class="py-2 px-2">Predicho ($/m²)</th>
+                <th class="py-2 px-2">Residuo (eᵢ)</th>
+                <th class="py-2 px-2">Error Cuadrático (eᵢ²)</th>
+                <th class="py-2 px-2">Enlace</th>
+              </tr>
+            </thead>
+            <tbody id="outlierBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- MODAL FORMULA -->
+<div id="modal" role="dialog" aria-modal="true">
+  <div id="modalBox" class="glass p-5">
+    <div class="flex justify-between items-center mb-3">
+      <h2 class="font-bold m-0" style="color:#00f0ff">Metodología Matemática y Fórmulas</h2>
+      <button id="closeModal" class="btn">✕</button>
+    </div>
+    <div class="space-y-3 text-sm overflow-y-auto">
+      <div class="card">
+        <b>1. Error Medio Cuadrático (MSE) y RMSE</b>
+        <pre class="mt-2">MSE  = (1 / n) · Σ (yᵢ - ŷᵢ)²
+RMSE = √MSE   (expresado directamente en USD/m²)
+MAE  = (1 / n) · Σ |yᵢ - ŷᵢ|</pre>
+        <p class="eyebrow mt-2">Al elevar cada residuo al cuadrado, el MSE penaliza fuertemente los terrenos atípicos (outliers). Usa los sliders de rango para observar cómo se reduce drásticamente el error al segmentar lotes urbanos frente a haciendas rurales.</p>
+      </div>
+      <div class="card">
+        <b>2. Modelos Implementados en Tiempo Real</b>
+        <ul class="list-disc pl-5 mt-1 space-y-1 text-xs">
+          <li><b>Lineal Simple:</b> Mínimos cuadrados ordinarios <code>ŷ = β₀ + β₁x</code>.</li>
+          <li><b>Polinómica Grado 2:</b> Sistema normal 3×3 resuelto por eliminación gaussiana <code>ŷ = β₀ + β₁x + β₂x²</code>.</li>
+          <li><b>Potencial (Log-Log):</b> Linealización <code>ln(y) = ln(a) + b·ln(x)</code>, transformando la predicción a escala original <code>ŷ = a·xᵇ</code> para calcular el MSE comparable en USD/m².</li>
+          <li><b>Logarítmica:</b> Regresión sobre <code>ln(x)</code>: <code>ŷ = a + b·ln(x)</code>.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const FALLBACK = [
+  {"i":1,"p":"Tarqui","m":3485,"v":169000,"pm":48.49,"z":"R","u":"https://www.plusvalia.com/"},
+  {"i":41,"p":"San Joaquin","m":406,"v":128000,"pm":315.27,"z":"R","u":"https://www.plusvalia.com/"},
+  {"i":82,"p":"El Batan","m":2940,"v":2940000,"pm":1000,"z":"U","u":"https://www.plusvalia.com/"},
+  {"i":101,"p":"El Valle","m":950,"v":238000,"pm":250.53,"z":"R","u":"https://www.plusvalia.com/"},
+  {"i":166,"p":"Santa Isabel","m":213,"v":16036,"pm":75.29,"z":"R","u":"https://www.plusvalia.com/"}
+];
+const RAW = (window.TERRENOS_DATA || FALLBACK).map(r => ({
+  i: Number(r.i), p: String(r.p).trim(), m: Number(r.m), v: Number(r.v),
+  pm: Number(r.pm) || Number(r.v)/Number(r.m), z: String(r.z).toUpperCase()==='U'?'U':'R', u: r.u || ''
+})).filter(r => r.m > 0 && r.pm > 0);
+
+const COLORS = {
+  'San Joaquin':'#2dd4bf', 'El Valle':'#fb7185', 'Tarqui':'#fbbf24',
+  'Ricaurte':'#c084fc', 'Santa Isabel':'#818cf8', 'El Batan':'#fde047', 'Turi':'#fb923c'
+};
+const $ = id => document.getElementById(id);
+const num = (n,d=2) => Number(n).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+
+// Regression solvers
+function fitLinear(pts){
+  const n = pts.length;
+  const mx = pts.reduce((s,p)=>s+p.x,0)/n, my = pts.reduce((s,p)=>s+p.y,0)/n;
+  let numr = 0, den = 0;
+  pts.forEach(p => { numr += (p.x-mx)*(p.y-my); den += (p.x-mx)**2; });
+  const b1 = den ? numr/den : 0;
+  const b0 = my - b1*mx;
+  return {
+    name: 'Lineal',
+    eq: `ŷ = ${num(b0,2)} ${b1>=0?'+':'-'} ${Math.abs(b1).toExponential(2)}x`,
+    predict: x => Math.max(0, b0 + b1*x)
+  };
+}
+
+function fitLog(pts){
+  const n = pts.length;
+  const lpts = pts.map(p => ({x: Math.log(p.x), y: p.y}));
+  const mx = lpts.reduce((s,p)=>s+p.x,0)/n, my = lpts.reduce((s,p)=>s+p.y,0)/n;
+  let numr = 0, den = 0;
+  lpts.forEach(p => { numr += (p.x-mx)*(p.y-my); den += (p.x-mx)**2; });
+  const b = den ? numr/den : 0;
+  const a = my - b*mx;
+  return {
+    name: 'Logarítmica',
+    eq: `ŷ = ${num(a,2)} ${b>=0?'+':'-'} ${num(Math.abs(b),2)}·ln(x)`,
+    predict: x => Math.max(0, a + b*Math.log(Math.max(1,x)))
+  };
+}
+
+function fitPower(pts){
+  const n = pts.length;
+  const lpts = pts.map(p => ({x: Math.log(p.x), y: Math.log(p.y)}));
+  const mx = lpts.reduce((s,p)=>s+p.x,0)/n, my = lpts.reduce((s,p)=>s+p.y,0)/n;
+  let numr = 0, den = 0;
+  lpts.forEach(p => { numr += (p.x-mx)*(p.y-my); den += (p.x-mx)**2; });
+  const b = den ? numr/den : 0;
+  const a = Math.exp(my - b*mx);
+  return {
+    name: 'Potencial',
+    eq: `ŷ = ${num(a,1)} · x^(${num(b,3)})`,
+    predict: x => a * Math.pow(Math.max(1,x), b)
+  };
+}
+
+function fitPoly2(pts){
+  const n = pts.length;
+  if(n < 3) return fitLinear(pts);
+  let s1=0,s2=0,s3=0,s4=0,sy=0,sxy=0,sx2y=0;
+  pts.forEach(p => {
+    const x=p.x, x2=x*x, y=p.y;
+    s1+=x; s2+=x2; s3+=x2*x; s4+=x2*x2;
+    sy+=y; sxy+=x*y; sx2y+=x2*y;
+  });
+  const M = [
+    [n, s1, s2, sy],
+    [s1, s2, s3, sxy],
+    [s2, s3, s4, sx2y]
+  ];
+  for(let i=0;i<3;i++){
+    let maxR = i;
+    for(let k=i+1;k<3;k++) if(Math.abs(M[k][i]) > Math.abs(M[maxR][i])) maxR = k;
+    [M[i], M[maxR]] = [M[maxR], M[i]];
+    if(Math.abs(M[i][i]) < 1e-12) return fitLinear(pts);
+    for(let k=i+1;k<3;k++){
+      const f = M[k][i]/M[i][i];
+      for(let j=i;j<4;j++) M[k][j] -= f*M[i][j];
+    }
+  }
+  const c = new Array(3);
+  for(let i=2;i>=0;i--){
+    let sum = M[i][3];
+    for(let j=i+1;j<3;j++) sum -= M[i][j]*c[j];
+    c[i] = sum/M[i][i];
+  }
+  return {
+    name: 'Polinómica G2',
+    eq: `ŷ = ${num(c[0],1)} ${c[1]>=0?'+':'-'} ${Math.abs(c[1]).toExponential(1)}x ${c[2]>=0?'+':'-'} ${Math.abs(c[2]).toExponential(1)}x²`,
+    predict: x => Math.max(0, c[0] + c[1]*x + c[2]*x*x)
+  };
+}
+
+function evaluate(pts, model){
+  const n = pts.length;
+  if(!n) return {mse:0, rmse:0, mae:0, r2:0, r:0, items:[]};
+  const my = pts.reduce((s,p)=>s+p.y,0)/n;
+  let sse = 0, sst = 0, sae = 0;
+  const items = pts.map(p => {
+    const yhat = model.predict(p.x);
+    const err = p.y - yhat;
+    const sq = err * err;
+    sse += sq;
+    sst += (p.y - my)**2;
+    sae += Math.abs(err);
+    return {...p, yhat, err, sq};
+  });
+  const mse = sse / n;
+  const rmse = Math.sqrt(mse);
+  const mae = sae / n;
+  const r2 = sst > 0 ? Math.max(0, 1 - sse/sst) : 0;
+  // Pearson r between x and y
+  const mx = pts.reduce((s,p)=>s+p.x,0)/n;
+  let numr=0, dx2=0, dy2=0;
+  pts.forEach(p => { numr+=(p.x-mx)*(p.y-my); dx2+=(p.x-mx)**2; dy2+=(p.y-my)**2; });
+  const r = (dx2 && dy2) ? numr/Math.sqrt(dx2*dy2) : 0;
+  return {mse, rmse, mae, r2, r, items};
+}
+
+// Baseline global MSE for comparison
+const GLOBAL_PTS = RAW.map(r => ({x:r.m, y:r.pm, raw:r}));
+const GLOBAL_BASE_MSE = {
+  linear: evaluate(GLOBAL_PTS, fitLinear(GLOBAL_PTS)).mse,
+  poly2: evaluate(GLOBAL_PTS, fitPoly2(GLOBAL_PTS)).mse,
+  power: evaluate(GLOBAL_PTS, fitPower(GLOBAL_PTS)).mse,
+  log: evaluate(GLOBAL_PTS, fitLog(GLOBAL_PTS)).mse
+};
+
+// Plugin to draw vertical error lines
+const errorLinesPlugin = {
+  id: 'errorLines',
+  afterDatasetsDraw(chart){
+    if(!$('showErrors').checked) return;
+    const metaCurve = chart.getDatasetMeta(chart.data.datasets.length - 1);
+    if(!metaCurve) return;
+    const ctx = chart.ctx;
+    const yScale = chart.scales.y;
+    const xScale = chart.scales.x;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(245, 158, 11, 0.42)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([3, 3]);
+    chart.data.datasets.forEach((ds, dsIdx) => {
+      if(ds.isCurve) return;
+      const meta = chart.getDatasetMeta(dsIdx);
+      if(meta.hid
